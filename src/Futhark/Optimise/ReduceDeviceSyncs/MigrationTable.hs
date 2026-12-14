@@ -2,7 +2,7 @@
 -- This module implements program analysis to determine which program statements
 -- the "Futhark.Optimise.ReduceDeviceSyncs" pass should move into 'GPUBody' kernels
 -- to reduce blocking memory transfers between host and device. The results of
--- the analysis is encoded into a 'MigrationTable' which can be queried.
+-- the analysis is encoded into a t'MigrationTable' which can be queried.
 --
 -- To reduce blocking scalar reads the module constructs a data flow
 -- dependency graph of program variables (see
@@ -44,7 +44,7 @@ module Futhark.Optimise.ReduceDeviceSyncs.MigrationTable
 
     -- | These functions all assume that no parent statement should be migrated.
     -- That is @shouldMoveStm stm mt@ should return @False@ for every statement
-    -- @stm@ with a body that a queried 'VName' or 'Stm' is nested within,
+    -- @stm@ with a body that a queried t'VName' or 'Stm' is nested within,
     -- otherwise the query result may be invalid.
     shouldMoveStm,
     shouldMove,
@@ -502,8 +502,6 @@ graphStm stm = do
     WithAcc inputs f ->
       graphWithAcc bs inputs f
     Op GPUBody {} ->
-      -- A GPUBody can be migrated into a parent GPUBody by replacing it with
-      -- its body statements and binding its return values inside 'ArrayLit's.
       tellGPUBody
     Op _ ->
       graphHostOnly e
@@ -594,7 +592,7 @@ graphMatch :: [Binding] -> [SubExp] -> [Case (Body GPU)] -> Body GPU -> Grapher 
 graphMatch bs ses cases defbody = do
   body_host_only <-
     incForkDepthFor $
-      any bodyHostOnly
+      any bodyPinnedToHost
         <$> mapM (captureBodyStats . graphBody) (defbody : map caseBody cases)
 
   let branch_results = results defbody : map (results . caseBody) cases
@@ -686,7 +684,7 @@ graphLoop (b : bs) params lform body = do
   -- ensuring that it will be available to the host. The migration status
   -- of the condition is what determines whether the loop may be migrated
   -- as a whole or not. See 'shouldMoveStm'.
-  let may_migrate = not (bodyHostOnly stats) && may_copy_results
+  let may_migrate = not (bodyPinnedToHost stats) && may_copy_results
   unless may_migrate $ case lform of
     ForLoop _ _ (Var n) -> connectToSink (nameToId n)
     WhileLoop n
@@ -934,12 +932,7 @@ graphAcc i types op delayed = do
   let lambda = fromMaybe (Lambda [] [] (Body () SQ.empty [])) op
   let m = graphBody (lambdaBody lambda)
   let stats = R.runReader (evalStateT (captureBodyStats m) st) env
-  -- We treat GPUBody kernels as host-only to not bother rewriting them inside
-  -- operators and to simplify the analysis. They are unlikely to occur anyway.
-  --
-  -- NOTE: Performance may degrade if a GPUBody is replaced with its contents
-  --       but the containing operator is used on host.
-  let host_only = bodyHostOnly stats || bodyHasGPUBody stats
+  let host_only = bodyPinnedToHost stats
 
   -- op operands are read from arrays and written back so if any of the operands
   -- are scalar then a read can be avoided by moving the UpdateAcc usages to
@@ -1302,6 +1295,11 @@ data Meta = Meta
 -- | Ids for all variables used as an operand.
 type Operands = IdSet
 
+-- | Whether a statement with this body must stay on host as a whole. A body
+-- containing a GPUBody kernel does, as kernels cannot be nested.
+bodyPinnedToHost :: BodyStats -> Bool
+bodyPinnedToHost stats = bodyHostOnly stats || bodyHasGPUBody stats
+
 -- | Statistics on the statements within a body and their dependencies.
 data BodyStats = BodyStats
   { -- | Whether the body contained any host-only statements.
@@ -1491,7 +1489,7 @@ onlyGraphedScalars vs = do
   let is = foldl' (\s n -> IS.insert (nameToId n) s) IS.empty vs
   IS.intersection is <$> getGraphedScalars
 
--- | Like 'onlyGraphedScalars' but for a single 'VName'.
+-- | Like 'onlyGraphedScalars' but for a single t'VName'.
 onlyGraphedScalar :: VName -> Grapher IdSet
 onlyGraphedScalar n = do
   let i = nameToId n
@@ -1571,7 +1569,7 @@ captureBodyStats m = do
 isHostOnlyFun :: Name -> Grapher Bool
 isHostOnlyFun fn = asks $ S.member fn . envHostOnlyFuns
 
--- | Get the 'Meta' corresponding to the current body.
+-- | Get the t'Meta' corresponding to the current body.
 getMeta :: Grapher Meta
 getMeta = asks envMeta
 

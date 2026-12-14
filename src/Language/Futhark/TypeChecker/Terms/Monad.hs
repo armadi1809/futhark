@@ -31,6 +31,7 @@ module Language.Futhark.TypeChecker.Terms.Monad
 
     -- * Primitive checking
     unifies,
+    checkExpForSize,
     checkTypeExpNonrigid,
     checkTypeExpQuantified,
     lookupVar,
@@ -40,6 +41,7 @@ module Language.Futhark.TypeChecker.Terms.Monad
 
     -- * Sizes
     isInt64,
+    hasBinding,
 
     -- * Control flow
     incLevel,
@@ -169,7 +171,7 @@ instance Pretty Checking where
       <+> pretty t2
 
 -- | Type checking happens with access to this environment.  The
--- 'TermScope' will be extended during type-checking as bindings come into
+-- t'TermScope' will be extended during type-checking as bindings come into
 -- scope.
 data TermEnv = TermEnv
   { termScope :: TermScope Size,
@@ -601,29 +603,12 @@ lookupVar loc qn@(QualName qs name) inst_t = do
       replaceTyVars loc inst_t
     -- See Note [Checking recursive functions] in
     -- Language.Futhark.TypeChecker.Terms.
-    Just RecursiveV -> do
-      (ext, t) <- existentialResult <$> replaceTyVars loc inst_t
-      -- The sizes are now bound by the type, so they are not size variables
-      -- to be solved.
-      modifyConstraints (`M.withoutKeys` S.fromList ext)
-      pure t
-
--- | Make the sizes of the final result of a function type existential, unless
--- a parameter mentions them, and return them. Each application of the function
--- may then return a different size, as each call of a recursive function may.
-existentialResult :: TypeBase Size o -> ([VName], TypeBase Size o)
-existentialResult = go mempty
-  where
-    go :: S.Set VName -> TypeBase Size u -> ([VName], TypeBase Size u)
-    go bound (Scalar (Arrow o pn d ta (RetType ext tr))) =
-      let bound' = bound <> fvVars (freeInType ta)
-       in case tr of
-            Scalar Arrow {} ->
-              Scalar . Arrow o pn d ta . RetType ext <$> go bound' tr
-            _ ->
-              let new = filter (`S.notMember` bound') $ S.toList $ fvVars $ freeInType tr
-               in (new, Scalar $ Arrow o pn d ta $ RetType (ext <> new) tr)
-    go _ t = ([], t)
+    Just RecursiveV ->
+      typeError loc mempty $
+        "Function"
+          <+> dquotes (pretty qn)
+          <+> "is used in its own body, so its return type and all sizes of"
+          <+> "its parameter types must be written explicitly."
 
 -- | A pure function for looking up the type scheme of a global name. Used by
 -- consumption checking to exploit parametricity; see Note [Parametric results]
@@ -703,10 +688,14 @@ unifies why t e = do
   unify (mkUsage (srclocOf e) why) t . toStruct =<< expType e
   pure e
 
+-- | Check a size expression in a type expression.
 checkExpForSize :: ExpBase Info VName -> TermTypeM Exp
 checkExpForSize e = do
   checker <- asks termCheckExp
   e' <- checker e
+  when (hasBinding e') $
+    typeError (srclocOf e') mempty . withIndexLink "size-expression-bind-forbidden" $
+      "Size expression with binding is forbidden."
   let t = toStruct $ typeOf e'
   unify (mkUsage (locOf e') "Size expression") t (Scalar (Prim (Signed Int64)))
   updateTypes e'
@@ -737,6 +726,20 @@ checkTypeExpQuantified te = do
   pure (te', rettype', svars ++ anon)
 
 --- Sizes
+
+-- | Does the expression bind names? Such an expression cannot be put in a
+-- type.
+hasBinding :: Exp -> Bool
+hasBinding Lambda {} = True
+hasBinding (AppExp LetPat {} _) = True
+hasBinding (AppExp LetFun {} _) = True
+hasBinding (AppExp Loop {} _) = True
+hasBinding (AppExp LetWith {} _) = True
+hasBinding (AppExp Match {} _) = True
+hasBinding e = isNothing $ astMap m e
+  where
+    m =
+      identityMapper {mapOnExp = \e' -> if hasBinding e' then Nothing else Just e'}
 
 isInt64 :: Exp -> Maybe Int64
 isInt64 (Literal (SignedValue (Int64Value k')) _) = Just $ fromIntegral k'

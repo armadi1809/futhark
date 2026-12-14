@@ -1156,6 +1156,10 @@ static inline uniform float futrts_floor32(uniform float x) {
   return floor(x);
 }
 
+static inline uniform float futrts_trunc32(uniform float x) {
+  return trunc(x);
+}
+
 static inline uniform float futrts_ceil32(uniform float x) {
   return ceil(x);
 }
@@ -1395,6 +1399,10 @@ static inline uniform double futrts_floor64(uniform double x) {
   return floor(x);
 }
 
+static inline uniform double futrts_trunc64(uniform double x) {
+  return trunc(x);
+}
+
 static inline uniform bool futrts_isnan64(uniform double x) {
   return isnan(x);
 }
@@ -1528,8 +1536,18 @@ static inline uniform double fpconv_f16_f64(uniform f16 x) {
   return (uniform double) x;
 }
 
+// See fpconv_f64_f32_odd in scalar_f16.h.
+static inline uniform float fpconv_f64_f32_odd(uniform double x) {
+  uniform float y = (uniform float) x;
+  if ((uniform double) y == x || x != x) {
+    return y;
+  }
+  uniform bool away = x > 0 ? (uniform double) y > x : (uniform double) y < x;
+  return bitstofp_i32_f32((fptobits_f32_i32(y) - (away ? 1 : 0)) | 1);
+}
+
 static inline uniform f16 fpconv_f64_f16(uniform double x) {
-  return (uniform f16) ((uniform float)x);
+  return (uniform f16) fpconv_f64_f32_odd(x);
 }
 
 #endif
@@ -1803,6 +1821,10 @@ static inline uniform f16 futrts_round16(uniform f16 x) {
 
 static inline uniform f16 futrts_floor16(uniform f16 x) {
   return (uniform f16)floor((uniform float)x);
+}
+
+static inline uniform f16 futrts_trunc16(uniform f16 x) {
+  return (uniform f16)trunc((uniform float)x);
 }
 
 static inline uniform f16 futrts_ceil16(uniform f16 x) {

@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name:           futhark
-version:        0.30.0
+version:        0.31.0
 synopsis:       An optimising compiler for a functional, array-oriented language.
 
 description:    Futhark is a small programming language designed to be compiled to
@@ -50,6 +50,7 @@ extra-source-files:
     rts/c/backends/webgpu.h
     rts/c/lock.h
     rts/c/copy.h
+    rts/c/par_copy.h
     rts/c/timing.h
     rts/c/errors.h
     rts/c/free_list.h
@@ -605,6 +606,7 @@ library futhark-testing
       Futhark.Pkg.SolveTests
       Futhark.ProfileTests
       Language.Futhark.CoreTests
+      Language.Futhark.FreeVarsTests
       Language.Futhark.PrettyTests
       Language.Futhark.ParserBenchmarks
       Language.Futhark.PrimitiveTests

@@ -128,11 +128,16 @@ def umaxN(x, y):
     return signed(max(unsigned(x), unsigned(y)))
 
 
+# np.fmin and np.fmax do not order -0 below 0 for all types.
 def fminN(x, y):
+    if x == 0 and y == 0:
+        return x if np.signbit(x) else y
     return np.fmin(x, y)
 
 
 def fmaxN(x, y):
+    if x == 0 and y == 0:
+        return y if np.signbit(x) else x
     return np.fmax(x, y)
 
 
@@ -789,6 +794,10 @@ def futhark_floor64(x):
     return np.floor(x)
 
 
+def futhark_trunc64(x):
+    return np.trunc(x)
+
+
 def futhark_nextafter64(x, y):
     return np.nextafter(x, y)
 
@@ -953,6 +962,10 @@ def futhark_floor32(x):
     return np.floor(x)
 
 
+def futhark_trunc32(x):
+    return np.trunc(x)
+
+
 def futhark_nextafter32(x, y):
     return np.nextafter(x, y)
 
@@ -1115,6 +1128,10 @@ def futhark_ceil16(x):
 
 def futhark_floor16(x):
     return np.floor(x)
+
+
+def futhark_trunc16(x):
+    return np.trunc(x)
 
 
 def futhark_nextafter16(x, y):

@@ -192,7 +192,7 @@ commutativeLambda lam =
         && n2 == length (bodyResult body)
         && all okComponent (zip3 xps yps $ bodyResult body)
 
--- | A 'StmAux' with empty 'Certs'.
+-- | A t'StmAux' with empty t'Certs'.
 defAux :: dec -> StmAux dec
 defAux = StmAux mempty mempty mempty
 
@@ -331,7 +331,7 @@ isBuiltinName v = "builtin/" `T.stripPrefix` nameToText v
 -- | A function for monadically traversing the immediate sub-bodies of the
 -- given op for some representation. The function is given the scope of the
 -- names bound by the op that are visible in the body. A function that modifies
--- the body is responsible for constructing it properly, e.g. with 'mkBody',
+-- the body is responsible for constructing it properly, e.g. with 'Futhark.Builder.Class.mkBody',
 -- such that its decoration is up to date.
 type OpBodyTraverser m op rep =
   (forall res. (IsResult res) => Scope rep -> GBody rep res -> m (GBody rep res)) ->
@@ -341,7 +341,7 @@ type OpBodyTraverser m op rep =
 -- | This representation supports an 'OpBodyTraverser' for its t'Op'.
 -- This is used for some simplification rules.
 class TraverseOpBodies rep where
-  -- | Transform every sub-'Body' of this op.
+  -- | Transform every t'Body' nested in this op.
   traverseOpBodies :: (Monad m) => OpBodyTraverser m (Op rep) rep
 
 -- | A helper for defining 'traverseOpBodies'.

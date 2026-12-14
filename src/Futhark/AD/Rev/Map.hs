@@ -1,9 +1,9 @@
 {-# LANGUAGE TypeFamilies #-}
 
--- | VJP transformation for 'Map' and 'FlatMap'. This is a pretty complicated
--- case due to the possibility of free variables. The two are handled together
--- because the return sweep of a 'FlatMap' is itself a 'Map', and so requires
--- all the same machinery.
+-- | VJP transformation for @map@-like 'Screma' and 'FlatMap'. This is a pretty
+-- complicated case due to the possibility of free variables. The two are
+-- handled together because the return sweep of a 'FlatMap' is itself a 'Map',
+-- and so requires all the same machinery.
 module Futhark.AD.Rev.Map (vjpMap, vjpFlatMap) where
 
 import Control.Monad
@@ -20,7 +20,7 @@ import Futhark.Transform.Rename
 import Futhark.Util (splitAt3)
 
 -- | A classification of a free variable based on its adjoint.  The
--- 'VName' stored is *not* the adjoint, but the primal variable.
+-- t'VName' stored is *not* the adjoint, but the primal variable.
 data AdjVar
   = -- | Adjoint is already an accumulator.
     FreeAcc VName
@@ -113,7 +113,7 @@ withAccInput (v, (shape, pt)) = do
 -- free variables have been turned into accumulators, so that the contributions
 -- from each iteration of the SOAC are summed.  The action is passed the free
 -- variables that were given accumulator adjoints, and those that were not.  The
--- 'VName' list is the input arrays of the SOAC.
+-- t'VName' list is the input arrays of the SOAC.
 accAdjoints :: [VName] -> [VName] -> ([VName] -> Names -> ADM ()) -> ADM ()
 accAdjoints as free m = do
   (arr_free, acc_free, nonacc_free) <-
@@ -153,7 +153,7 @@ freeContrib w v contribs = do
           Screma w [contribs] reduce
       void $ updateAdj v contrib_sum
 
--- | Turn the 'ExtLambda' of a 'FlatMap' into an ordinary 'Lambda', by dropping
+-- | Turn the 'ExtLambda' of a 'FlatMap' into an ordinary t'Lambda', by dropping
 -- the size result and coercing each nonuniform result to the given size, which
 -- must be dynamically equal to the size the lambda computes.  See Note
 -- [Adjoints of FlatMap].
@@ -244,8 +244,9 @@ vjpMap ops res_adjs _ w map_lam as
           -- Values for the out-of-bounds case does not matter, as we will
           -- be writing to an out-of-bounds index anyway, which is ignored.
           ooBounds adj_i = subAD . buildRenamedBody $ do
+            vec_shape <- askShape
             forM_ (zip as adjs_ts) $ \(a, t) -> do
-              scratch <- letSubExp "oo_scratch" =<< eBlank t
+              scratch <- letSubExp "oo_scratch" =<< eBlank (t `arrayOfShape` vec_shape)
               updateAdjIndex a (OutOfBounds, adj_i) scratch
             -- We must make sure that all free variables have the same
             -- representation in the oo-branch as in the ib-branch.

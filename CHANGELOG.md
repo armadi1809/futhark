@@ -5,7 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## [0.30.0]
+## [0.31.0]
+
+### Added
+
+### Removed
+
+### Changed
+
+### Fixed
+
+## [0.30.1]
 
 ### Added
 
@@ -20,7 +30,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 * `futhark run` now checks size constraints on entry point inputs.
 
-### Removed
+* `f16.trunc`, `f32.trunc`, `f64.trunc`: better rounding for large values.
+
+* The `multicore` and `ispc` backends now parallelise transpositions. Work by
+  Tobias Hans Egede D. Bjarnholt.
 
 ### Changed
 
@@ -39,6 +52,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 * When a return explicitly ascripted return type on a function makes a size
   existential, that is now respected even when a non-existential size can be
   inferred from the function body.
+
+* Recursive functions must have full type annotations.
 
 ### Fixed
 
@@ -125,6 +140,26 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 * The compiler no longer crashes hard when a lexer error is encountered on
   invalid string or character literals. (#2640)
+
+* Derivatives of the various `copysign` functions were wrong.
+
+* Holes of higher-order type could crash the compiler.
+
+* Fixes to handling of recursive higher-order functions in defunctionalisation.
+
+* Complex size expressions used inside a branch could be moved outside of the
+  branch, which could cause compiler crashes.
+
+* A function was in scope in its own (type) signature, which is not meaningful.
+
+* A mistake in bounds checking of backwards slices.
+
+* Various errors in the checking of range expressions.
+
+* `f16.f64` could be off by one bit.
+
+* Fix potential division-by-zero errors in generated code for GPU generalised
+  histograms, when various input sizes were empty.
 
 ## [0.29.1]
 

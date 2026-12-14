@@ -12,17 +12,14 @@ import Futhark.Analysis.AccessPattern (IndexExprName, SegOpName (..))
 import Futhark.Analysis.PrimExp.Table (PrimExpAnalysis)
 import Futhark.Builder
 import Futhark.Construct
+import Futhark.Error
 import Futhark.IR.Aliases
 import Futhark.IR.GPU
 import Futhark.IR.MC
 import Futhark.Optimise.ArrayLayout.Layout (Layout, LayoutTable, Permutation)
 
 class (Layout rep, ExpDec rep ~ (), PrimExpAnalysis rep) => Transform rep where
-  onOp ::
-    (Monad m) =>
-    SOACMapper rep rep m ->
-    Op rep ->
-    m (Op rep)
+  onOp :: (Monad m) => Op rep -> m (Op rep)
   transformOp ::
     LayoutTable ->
     ExpMap rep ->
@@ -36,28 +33,28 @@ type TransformM rep = Builder rep
 type ExpMap rep = M.Map VName (Stm rep)
 
 instance Transform GPU where
-  onOp soac_mapper (Futhark.IR.GPU.OtherOp soac) =
-    Futhark.IR.GPU.OtherOp <$> mapSOACM soac_mapper soac
-  onOp _ op = pure op
+  onOp Futhark.IR.GPU.OtherOp {} = compilerBugS "onOp: unexpected SOAC."
+  onOp op = pure op
   transformOp perm_table expmap stm gpuOp
     | SegOp op <- gpuOp,
       -- TODO: handle non-segthread cases. This requires some care to
       -- avoid doing huge manifests at the block level.
-      SegThread {} <- segLevel op =
-        transformSegOpGPU perm_table expmap stm op
+      SegThread {} <- segLevel op,
+      pat_name : _ <- patNames $ stmPat stm =
+        transformSegOpGPU perm_table expmap stm pat_name op
     | _ <- gpuOp = transformRestOp perm_table expmap stm
 
 instance Transform MC where
-  onOp soac_mapper (Futhark.IR.MC.OtherOp soac) =
-    Futhark.IR.MC.OtherOp <$> mapSOACM soac_mapper soac
-  onOp _ op = pure op
+  onOp Futhark.IR.MC.OtherOp {} = compilerBugS "onOp: unexpected SOAC."
+  onOp op = pure op
   transformOp perm_table expmap stm mcOp
-    | ParOp maybe_par_segop seqSegOp <- mcOp =
-        transformSegOpMC perm_table expmap stm maybe_par_segop seqSegOp
+    | ParOp maybe_par_segop seqSegOp <- mcOp,
+      pat_name : _ <- patNames $ stmPat stm =
+        transformSegOpMC perm_table expmap stm pat_name maybe_par_segop seqSegOp
     | _ <- mcOp = transformRestOp perm_table expmap stm
 
-transformSegOpGPU :: LayoutTable -> ExpMap GPU -> Stm GPU -> SegOp SegLevel GPU -> TransformM GPU (LayoutTable, ExpMap GPU)
-transformSegOpGPU perm_table expmap stm@(Let pat aux _) op =
+transformSegOpGPU :: LayoutTable -> ExpMap GPU -> Stm GPU -> VName -> SegOp SegLevel GPU -> TransformM GPU (LayoutTable, ExpMap GPU)
+transformSegOpGPU perm_table expmap stm@(Let pat aux _) pat_name op =
   -- Optimization: Only traverse the body of the SegOp if it is
   -- represented in the layout table
   case M.lookup pat_name (M.mapKeys vnameFromSegOp perm_table) of
@@ -75,11 +72,9 @@ transformSegOpGPU perm_table expmap stm@(Let pat aux _) op =
       let stm' = Let pat aux $ Op $ SegOp op'
       addStm stm'
       pure (perm_table, M.fromList [(name, stm') | name <- patNames pat] <> expmap)
-  where
-    pat_name = patElemName . head $ patElems pat
 
-transformSegOpMC :: LayoutTable -> ExpMap MC -> Stm MC -> Maybe (SegOp () MC) -> SegOp () MC -> TransformM MC (LayoutTable, ExpMap MC)
-transformSegOpMC perm_table expmap (Let pat aux _) maybe_par_segop seqSegOp
+transformSegOpMC :: LayoutTable -> ExpMap MC -> Stm MC -> VName -> Maybe (SegOp () MC) -> SegOp () MC -> TransformM MC (LayoutTable, ExpMap MC)
+transformSegOpMC perm_table expmap (Let pat aux _) pat_name maybe_par_segop seqSegOp
   | Nothing <- maybe_par_segop = add Nothing
   | Just par_segop <- maybe_par_segop =
       -- Optimization: Only traverse the body of the SegOp if it is
@@ -99,7 +94,6 @@ transformSegOpMC perm_table expmap (Let pat aux _) maybe_par_segop seqSegOp
         { mapOnSegOpBody =
             transformKernelBody perm_table expmap (stmAuxLoc aux) pat_name
         }
-    pat_name = patElemName . head $ patElems pat
 
 transformRestOp :: (Transform rep, BuilderOps rep) => LayoutTable -> ExpMap rep -> Stm rep -> TransformM rep (LayoutTable, ExpMap rep)
 transformRestOp perm_table expmap (Let pat aux e) = do
@@ -170,10 +164,6 @@ traverseKernelBodyArrayIndexes ::
 traverseKernelBodyArrayIndexes seg_name coalesce (Body b kstms kres) =
   Body b <$> traverse onStm kstms <*> pure kres
   where
-    onLambda lam =
-      (\body' -> lam {lambdaBody = body'})
-        <$> onBody (lambdaBody lam)
-
     onBody (Body bdec stms bres) = do
       stms' <- stmsFromList <$> mapM onStm (stmsToList stms)
       pure $ Body bdec stms' bres
@@ -189,15 +179,10 @@ traverseKernelBodyArrayIndexes seg_name coalesce (Body b kstms kres) =
     onStm (Let pat dec e) =
       Let pat dec <$> mapExpM mapper e
 
-    soac_mapper =
-      identitySOACMapper
-        { mapOnSOACLambda = onLambda
-        }
-
     mapper =
       (identityMapper @rep)
         { mapOnBody = const onBody,
-          mapOnOp = onOp soac_mapper
+          mapOnOp = onOp
         }
 
 -- | Used to keep track of which pairs of arrays and permutations we have

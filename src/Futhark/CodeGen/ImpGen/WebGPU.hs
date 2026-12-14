@@ -992,11 +992,13 @@ wgslBinOp (SRem Int64 _) = call2 "srem_i64"
 wgslBinOp (SMin Int64) = call2 "smin_i64"
 wgslBinOp (SMin _) = call2 "min"
 wgslBinOp (UMin t) = call2Suffix "umin" t
-wgslBinOp (FMin _) = call2 "min"
+wgslBinOp (FMin Float16) = call2 "fmin16"
+wgslBinOp (FMin _) = call2 "fmin32"
 wgslBinOp (SMax Int64) = call2 "smax_i64"
 wgslBinOp (SMax _) = call2 "max"
 wgslBinOp (UMax t) = call2Suffix "umax" t
-wgslBinOp (FMax _) = call2 "max"
+wgslBinOp (FMax Float16) = call2 "fmax16"
+wgslBinOp (FMax _) = call2 "fmax32"
 wgslBinOp (Shl t) = call2Suffix "shl" t
 wgslBinOp (LShr t) = call2Suffix "lshr" t
 wgslBinOp (AShr t) = call2Suffix "ashr" t
@@ -1178,7 +1180,7 @@ indexExp (Count (TPrimExp (ConvOpExp (SExt Int32 Int64) e))) = genWGSLExp e
 indexExp c = (genWGSLExp . ConvOpExp (ZExt Int64 Int32) . untyped . unCount) c
 
 -- | Generate a struct declaration and corresponding uniform binding declaration
--- for all the scalar 'KernelUse's. Also generate a block of statements that
+-- for all the scalar 'Futhark.CodeGen.ImpCode.GPU.KernelUse's. Also generate a block of statements that
 -- copies the struct fields into local variables so the kernel body can access
 -- them unmodified.
 genScalarDecls :: KernelM ()
@@ -1309,7 +1311,7 @@ genMemoryDecls = do
           Nothing
     rename (name, _, _) = mkGlobalIdent name >>= addRename name
 
--- | Generate `override` declarations for kernel 'ConstUse's and
+-- | Generate `override` declarations for kernel 'Futhark.CodeGen.ImpCode.GPU.ConstUse's and
 -- backend-provided values (like block size and lockstep width).
 genConstAndBuiltinDecls :: KernelM ()
 genConstAndBuiltinDecls = do
