@@ -1,0 +1,70 @@
+name_source {7015}
+
+types {
+
+}
+
+
+
+entry("main",
+      {"xs": []f32},
+      []f32)
+  entry_main (d₀_6896 : i64,
+              xs_6897 : [d₀_6896]f32)
+  : {[d₀_6896]f32#([1], [0])} = {
+  let {multi_device_7011 : bool} =
+    slt64(1i64, d₀_6896)
+  let {device_chunk_6991 : i64} =
+    sceil_div64(d₀_6896, 2i64)
+  let {binop_y_7002 : i64} =
+    sub_nw64(d₀_6896, 1i64)
+  let {device_padded_7008 : i64} =
+    mul_nw64(2i64, device_chunk_6991)
+  let {device_alts_7012 : [d₀_6896]f32} =
+    if <equiv> multi_device_7011
+    then {
+      let {device_map_6992 : [2i64][device_chunk_6991]f32} =
+        segmap(device)
+        (gtid_6993 < 2i64) (~phys_tid_6994) : {[device_chunk_6991]f32} {
+          let {binop_x_7000 : i64} =
+            mul_nw64(device_chunk_6991, gtid_6993)
+          let {scalar_dist_6996 : [device_chunk_6991]f32} =
+            segmap(thread; ; )
+            (gtid_6997 < device_chunk_6991) (~phys_tid_6998) : {f32} {
+              let {binop_x_7001 : i64} =
+                add_nw64(gtid_6997, binop_x_7000)
+              let {chunk_idx_7003 : i64} =
+                smin64(binop_x_7001, binop_y_7002)
+              let {eta_p_7004 : f32} =
+                xs_6897[chunk_idx_7003]
+              "map1d.fut:2:47-50"
+              let {lifted_lambda_res_7005 : f32} =
+                fmul32(2.0f32, eta_p_7004)
+              return {returns lifted_lambda_res_7005}
+            }
+          return {returns scalar_dist_6996}
+        }
+      let {device_flat_7009 : [device_padded_7008]f32} =
+        reshape(device_map_6992,
+                (0::2=>[device_padded_7008];
+                 [device_padded_7008]))
+      let {device_res_7010 : [d₀_6896]f32} =
+        device_flat_7009[0i64 :+ d₀_6896 * 1i64]
+      in {device_res_7010}
+    } else {
+      let {scalar_dist_6936 : [d₀_6896]f32} =
+        segmap(thread; ; )
+        (gtid_6937 < d₀_6896) (~phys_tid_6938) : {f32} {
+          let {eta_p_6939 : f32} =
+            xs_6897[gtid_6937]
+          "map1d.fut:2:47-50"
+          let {lifted_lambda_res_6940 : f32} =
+            #[flattening(devices)]
+            fmul32(2.0f32, eta_p_6939)
+          return {returns lifted_lambda_res_6940}
+        }
+      in {scalar_dist_6936}
+    }
+    : {[d₀_6896]f32}
+  in {device_alts_7012}
+}

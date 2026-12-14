@@ -1,0 +1,71 @@
+name_source {7246}
+
+types {
+
+}
+
+
+
+entry("main",
+      {"xss": [][]f32},
+      [][]f32)
+  entry_main (d₀_6993 : i64,
+              d₁_6994 : i64,
+              xss_6995 : [d₀_6993][d₁_6994]f32)
+  : {[d₀_6993][d₁_6994]f32#([2], [0])} = {
+  let {multi_device_7234 : bool} =
+    slt64(1i64, d₀_6993)
+  let {device_chunk_7203 : i64} =
+    sceil_div64(d₀_6993, 2i64)
+  let {binop_y_7214 : i64} =
+    sub_nw64(d₀_6993, 1i64)
+  let {device_padded_7231 : i64} =
+    mul_nw64(2i64, device_chunk_7203)
+  let {device_alts_7235 : [d₀_6993][d₁_6994]f32} =
+    if <equiv> multi_device_7234
+    then {
+      let {device_map_7204 : [2i64][device_chunk_7203][d₁_6994]f32} =
+        segmap(device)
+        (gtid_7205 < 2i64) (~phys_tid_7206) : {[device_chunk_7203][d₁_6994]f32} {
+          let {binop_x_7212 : i64} =
+            mul_nw64(device_chunk_7203, gtid_7205)
+          let {scalar_dist_7222 : [device_chunk_7203][d₁_6994]f32} =
+            segmap(thread; ; )
+            (gtid_7223 < device_chunk_7203, gtid_7224 < d₁_6994) (~phys_tid_7225) : {f32} {
+              let {binop_x_7244 : i64} =
+                add_nw64(binop_x_7212, gtid_7223)
+              let {index_primexp_7245 : i64} =
+                smin64(binop_y_7214, binop_x_7244)
+              let {eta_p_7226 : f32} =
+                xss_6995[index_primexp_7245, gtid_7224]
+              "map2d.fut:2:65-68"
+              let {lifted_lambda_res_7227 : f32} =
+                fmul32(2.0f32, eta_p_7226)
+              return {returns lifted_lambda_res_7227}
+            }
+          return {returns scalar_dist_7222}
+        }
+      let {device_flat_7232 : [device_padded_7231][d₁_6994]f32} =
+        reshape(device_map_7204,
+                (0::2=>[device_padded_7231];
+                 [device_padded_7231][d₁_6994]))
+      let {device_res_7233 : [d₀_6993][d₁_6994]f32} =
+        device_flat_7232[0i64 :+ d₀_6993 * 1i64, 0i64 :+ d₁_6994 * 1i64]
+      in {device_res_7233}
+    } else {
+      let {scalar_dist_7105 : [d₀_6993][d₁_6994]f32} =
+        segmap(thread; ; )
+        (gtid_7106 < d₀_6993, gtid_7107 < d₁_6994) (~phys_tid_7108) : {f32} {
+          let {eta_p_7109 : f32} =
+            xss_6995[gtid_7106, gtid_7107]
+          "map2d.fut:2:65-68"
+          let {lifted_lambda_res_7110 : f32} =
+            #[flattening(devices)]
+            fmul32(2.0f32, eta_p_7109)
+          return {returns lifted_lambda_res_7110}
+        }
+      in {scalar_dist_7105}
+    }
+    : {[d₀_6993][d₁_6994]f32}
+  in {device_alts_7235}
+}
