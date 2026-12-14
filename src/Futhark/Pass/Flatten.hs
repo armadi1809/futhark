@@ -82,6 +82,7 @@ import Futhark.Tools
 import Futhark.Transform.FirstOrderTransform qualified as FOT
 import Futhark.Transform.Rename
 import Futhark.Transform.ToGPU (soacsLambdaToGPU, soacsStmToGPU)
+import Futhark.Util.IntegralExp (ceilDiv)
 import Prelude hiding (div, quot, rem)
 
 type FunSizeParams = Name -> S.Set Int
@@ -142,6 +143,83 @@ transformScalarStm ::
 transformScalarStm lvl segments env inps res stm =
   transformScalarStms lvl segments env inps res (oneStm stm)
 
+-- | The pass attribute (--flatten devices) that enables 'deviceMap'.
+devicesAttr :: Attr
+devicesAttr = AttrComp "flattening" ["devices"]
+
+withoutDevices :: Attrs -> Attrs
+withoutDevices = Attrs . S.delete devicesAttr . unAttrs
+
+-- | Number of GPUs to split a map across. Set to 2 for now as we're still experimenting
+numDevices :: SubExp
+numDevices = intConst Int64 2
+
+-- | Multi-GPU version of a top-level map. The iterations are split into
+-- 'numDevices' chunks of c = ceil(w / D) iterations, and each
+-- chunk runs on its own GPU as a normal (single-GPU) map over the chunk.
+
+-- The last chunk may be partial; the extra iterations recompute iteration
+-- w-1 and are removed afterwards. The body is flattened without 'devicesAttr', so
+-- device-level SegOps never nest.
+deviceMap ::
+  Attrs ->
+  FunHasParallelism ->
+  FunSizeParams ->
+  Pat Type ->
+  StmAux () ->
+  SubExp ->
+  [VName] ->
+  ScremaForm SOACS ->
+  Lambda SOACS ->
+  FlattenM ()
+deviceMap attrs funHasParallelism funSizeParams pat aux w arrs form map_lam = do
+  let attrs' = withoutDevices attrs
+  fallback <-
+    renameBody <=< buildBody_ $ do
+      transformTopLevelScrema attrs' funHasParallelism funSizeParams pat aux w arrs form
+      pure $ varsRes $ patNames pat
+  device <- renameBody <=< buildBody_ $ do
+    map_lam' <- renameLambda map_lam
+    chunk <- letSubExp "device_chunk" =<< toExp (pe64 w `ceilDiv` pe64 numDevices)
+    chunked <- letTupExp "device_map" <=< segMap SegDevice [numDevices] $ \is -> do
+      let dev = case is of
+            [i] -> i
+            _ -> error "deviceMap: expected single index"
+      -- The map over this GPU's chunk, as SOACS code.
+      let chunkMap :: Builder SOACS [VName]
+          chunkMap = do
+            chunk_iota <-
+              letExp "chunk_iota" . BasicOp $
+                Iota chunk (intConst Int64 0) (intConst Int64 1) Int64
+            i <- newParam "chunk_i" $ Prim int64
+            chunk_lam <- mkLambda [i] $ do
+              idx <-
+                letSubExp "chunk_idx" <=< toExp $
+                  sMin64 (pe64 dev * pe64 chunk + le64 (paramName i)) (pe64 w - 1)
+              forM_ (zip (lambdaParams map_lam') arrs) $ \(p, arr) ->
+                letBindNames [paramName p] =<< eIndex arr [eSubExp idx]
+              bodyBind $ lambdaBody map_lam'
+            letTupExp "chunk_res" . Op . Screma chunk [chunk_iota] =<< mapSOAC chunk_lam
+      (chunk_res, chunk_stms) <- runBuilder chunkMap
+
+      mapM_ (transformTopLevelStm attrs' funHasParallelism funSizeParams) chunk_stms
+      pure $ varsRes chunk_res
+    -- Bring back the original shape [D][c] to [D*c] to [w]
+    padded <- letSubExp "device_padded" =<< toExp (pe64 numDevices * pe64 chunk)
+    fmap varsRes . forM chunked $ \v -> do
+      v_t <- lookupType v
+      let new_shape = Shape $ padded : drop 2 (arrayDims v_t)
+      flat <-
+        letExp "device_flat" . BasicOp . Reshape v $
+          reshapeAll (arrayShape v_t) new_shape
+      flat_t <- lookupType flat
+      letExp "device_res" . BasicOp . Index flat $
+        fullSlice flat_t [DimSlice (intConst Int64 0) w (intConst Int64 1)]
+  multi_device <- letSubExp "multi_device" =<< toExp (pe64 w .>. 1)
+  vs <- kernelAlternatives "device_alts" (patTypes pat) fallback [(multi_device, device)]
+  forM_ (zip (patNames pat) vs) $ \(v, v') ->
+    letBindNames [v] $ BasicOp $ SubExp $ Var v'
+
 -- | Transform a top-level 'Screma' by treating it as the empty-'Segments' case
 -- of a nested one: it is not enclosed in any map-nest, so there are no
 -- segments, the mapped arrays are plain regular top-level values
@@ -156,6 +234,10 @@ transformTopLevelScrema ::
   [VName] ->
   ScremaForm SOACS ->
   FlattenM ()
+transformTopLevelScrema attrs funHasParallelism funSizeParams pat aux w arrs form
+  | devicesAttr `inAttrs` attrs,
+    Just map_lam <- isMapSOAC form =
+      deviceMap attrs funHasParallelism funSizeParams pat aux w arrs form map_lam
 transformTopLevelScrema attrs funHasParallelism funSizeParams pat aux w arrs form = do
   let irreg = irregularityFor DistributeIrregular aux
       ops = flattenOpsFor attrs funHasParallelism funSizeParams irreg defaultSegLevel

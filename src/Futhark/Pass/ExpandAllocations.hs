@@ -541,6 +541,7 @@ genericExpandedInvariantAllocations getNumUsers invariant_allocs = do
             product dims
           )
 
+    newBase (SegDevice, _, _) _ = error "expandAllocations: SegDevice is not supported yet"
     newBase user@(SegThreadInBlock {}, _, _) space = newBaseThread user space
     newBase user@(SegThread {}, _, _) space = newBaseThread user space
     newBase user@(SegBlock {}, _, _) space = \_old_shape ->

@@ -26,6 +26,7 @@ noGrid =
     onLevel (SegThread v _) = SegThread v Nothing
     onLevel (SegBlock v _) = SegBlock v Nothing
     onLevel (SegThreadInBlock v) = SegThreadInBlock v
+    onLevel SegDevice = SegDevice
 
     onOp (SegOp op) =
       SegOp . runIdentity $

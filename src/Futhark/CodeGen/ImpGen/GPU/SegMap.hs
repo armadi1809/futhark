@@ -61,4 +61,6 @@ compileSegMap pat lvl space kbody = do
                 bodyResult kbody
     SegThreadInBlock {} ->
       error "compileSegMap: SegThreadInBlock"
+    SegDevice ->
+      error "compileSegMap: SegDevice is not supported by code generation yet"
   emit $ Imp.DebugPrint "" Nothing

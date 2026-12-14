@@ -1038,7 +1038,8 @@ pSegLevel =
         <*> pSegVirt
         <* pSemi
         <*> optional pKernelGrid,
-      "inblock" $> GPU.SegThreadInBlock <* pSemi <*> pSegVirt
+      "inblock" $> GPU.SegThreadInBlock <* pSemi <*> pSegVirt,
+      "device" $> GPU.SegDevice
     ]
   where
     pSegVirt =

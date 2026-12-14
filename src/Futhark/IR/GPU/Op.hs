@@ -97,6 +97,7 @@ data SegLevel
   = SegThread SegVirt (Maybe KernelGrid)
   | SegBlock SegVirt (Maybe KernelGrid)
   | SegThreadInBlock SegVirt
+  | SegDevice
   deriving (Eq, Ord, Show)
 
 -- | The 'SegVirt' of the 'SegLevel'.
@@ -104,6 +105,7 @@ segVirt :: SegLevel -> SegVirt
 segVirt (SegThread v _) = v
 segVirt (SegBlock v _) = v
 segVirt (SegThreadInBlock v) = v
+segVirt SegDevice = SegNoVirt
 
 instance PP.Pretty SegVirt where
   pretty SegNoVirt = mempty
@@ -125,6 +127,8 @@ instance PP.Pretty SegLevel where
     PP.parens ("block" <> PP.semi <+> pretty virt <> PP.semi <+> pretty grid)
   pretty (SegThreadInBlock virt) =
     PP.parens ("inblock" <> PP.semi <+> pretty virt)
+  pretty SegDevice =
+    PP.parens "device"
 
 instance Engine.Simplifiable KernelGrid where
   simplify (KernelGrid num_tblocks tblock_size) =
@@ -139,6 +143,8 @@ instance Engine.Simplifiable SegLevel where
     SegBlock virt <$> Engine.simplify grid
   simplify (SegThreadInBlock virt) =
     pure $ SegThreadInBlock virt
+  simplify SegDevice =
+    pure SegDevice
 
 instance Substitute KernelGrid where
   substituteNames substs (KernelGrid num_tblocks tblock_size) =
@@ -153,6 +159,8 @@ instance Substitute SegLevel where
     SegBlock virt (substituteNames substs grid)
   substituteNames _ (SegThreadInBlock virt) =
     SegThreadInBlock virt
+  substituteNames _ SegDevice =
+    SegDevice
 
 instance Rename SegLevel where
   rename = substituteRename
@@ -165,6 +173,7 @@ instance FreeIn SegLevel where
   freeIn' (SegThread _virt grid) = freeIn' grid
   freeIn' (SegBlock _virt grid) = freeIn' grid
   freeIn' (SegThreadInBlock _virt) = mempty
+  freeIn' SegDevice = mempty
 
 -- | A simple size-level query or computation.
 data SizeOp
@@ -365,6 +374,14 @@ checkSegLevel ::
   Maybe SegLevel ->
   SegLevel ->
   TC.TypeM rep ()
+checkSegLevel Nothing SegDevice =
+  pure ()
+checkSegLevel (Just _) SegDevice =
+  TC.bad $ TC.TypeError "device-level SegOp cannot be nested"
+checkSegLevel (Just SegDevice) lvl@SegThread {} =
+  checkSegLevel Nothing lvl
+checkSegLevel (Just SegDevice) lvl@SegBlock {} =
+  checkSegLevel Nothing lvl
 checkSegLevel (Just SegBlock {}) (SegThreadInBlock _virt) =
   pure ()
 checkSegLevel _ (SegThreadInBlock _virt) =

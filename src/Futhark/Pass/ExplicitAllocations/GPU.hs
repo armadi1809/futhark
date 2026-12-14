@@ -32,6 +32,7 @@ allocAtLevel lvl = local $ \env ->
       SegBlock {} -> Space "shared"
       SegThread {} -> Space "device"
       SegThreadInBlock {} -> Space "device"
+      SegDevice -> error "SegDevice is not supported yet"
 
 handleSegOp ::
   Maybe SegLevel ->
@@ -81,6 +82,7 @@ handleSegOp outer_lvl op = do
       SegThread {} -> inThread
       SegThreadInBlock {} -> inThread
       SegBlock {} -> inGroup
+      SegDevice -> error "allocation: SegDevice is not supported yet"
     inThread env = env {envExpHints = inThreadExpHints}
     inGroup env = env {envExpHints = inGroupExpHints}
 

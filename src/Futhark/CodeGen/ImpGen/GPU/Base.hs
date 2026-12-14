@@ -1261,6 +1261,8 @@ lvlKernelAttrs lvl =
       pure $ defKernelAttrs num_tblocks tblock_size
     SegThreadInBlock {} ->
       error "lvlKernelAttrs: SegThreadInBlock"
+    SegDevice ->
+      error "lvlKernelAttrs: SegDevice is not supported by code generation yet"
   where
     mkGrid = do
       tblock_size <- getSize "tblock_size" Imp.SizeThreadBlock
